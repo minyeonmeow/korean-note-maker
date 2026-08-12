@@ -770,14 +770,14 @@ function usageEditorHTML(gi, type, ui, u) {
       <div class="field">
         <label>用法格式（可按 Enter 手動換行）</label>
         <textarea class="compact-textarea"
-               placeholder="V. + ㄴ/는다고 하다"
+               placeholder=""
                oninput="setUsageField(${gi}, '${type}', ${ui}, 'pattern', this.value)">${esc(u.pattern)}</textarea>
       </div>
 
       <div class="field">
         <label>例句（可按 Enter 手動換行；用 **文字** 可標示重點）</label>
         <textarea
-          placeholder="例: 동료가 다시 **확인한다고 했어요.** 同事說會再確認。"
+          placeholder=""
           oninput="setUsageField(${gi}, '${type}', ${ui}, 'example', this.value)"
         >${esc(u.example)}</textarea>
       </div>
