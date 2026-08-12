@@ -201,6 +201,28 @@
       font-size: 13px;
     }
 
+    #previewPages {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 26px;
+    }
+
+    .preview-page {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: flex-start;
+    }
+
+    .preview-page-label {
+      width: 540px;
+      color: var(--ui-muted);
+      font-size: 13px;
+      padding-left: 2px;
+    }
+
     .preview-shell {
       width: 540px;
       height: 540px;
@@ -214,7 +236,7 @@
 
     /* Actual exported poster is 1080 × 1080.
        Preview is scaled to 50%. */
-    #poster {
+    .poster {
       width: 1080px;
       height: 1080px;
       position: absolute;
@@ -266,18 +288,18 @@
       align-items: center;
     }
 
-    #noteContent {
+    .note-content {
       width: 100%;
       color: var(--note-text);
-      font-size: 40px;
+      font-size: 46px;
       line-height: 1.28;
     }
 
     .ko-run {
       font-family: "Nanum Pen Script", "Huninn", sans-serif;
-      font-size: 1.15em;
+      font-size: 1.16em;
       line-height: 1;
-      vertical-align: -0.003em;
+      vertical-align: -0.03em;
     }
 
     .note-block {
@@ -290,6 +312,10 @@
     }
 
     .note-block:last-child { margin-bottom: 0; }
+
+    .single-block-overflow {
+      overflow: hidden;
+    }
 
     .grammar-title {
       display: flex;
@@ -312,6 +338,7 @@
       display: inline;
       word-break: break-word;
       font-size: 0.82em;
+      font-weight: 400;
     }
 
     .usage {
@@ -348,6 +375,7 @@
       column-gap: .3em;
       row-gap: .05em;
       color: var(--example);
+	  font-size: 0.9em;
       line-height: 1.26;
       padding-left: .1em;
     }
@@ -363,24 +391,24 @@
       margin-right: .2em;
     }
 
-    /* Korean text in examples is bold by default so it does not look too light
-       next to emphasized **...** phrases. Nanum Pen Script has one source weight,
-       so a very small text stroke is used to create a cleaner synthetic bold. */
+    /* Example text keeps one consistent weight.
+       **...** is shown only with an underline, not bold. */
     .example .ko-run {
       font-weight: 400;
-      -webkit-text-stroke: .22px currentColor;
+      -webkit-text-stroke: 0;
+	  font-size: 1.3em;
     }
 
     .example strong {
-      font-weight: 400;
+      font-weight: inherit;
       text-decoration: underline;
-      text-decoration-thickness: .065em;
+      text-decoration-thickness: .05em;
       text-underline-offset: .12em;
     }
 
     .example strong .ko-run {
-      font-weight: 400;
-      -webkit-text-stroke: .48px currentColor;
+      font-weight: inherit;
+      -webkit-text-stroke: 0;
     }
 
     .poster-footer {
@@ -438,11 +466,17 @@
     }
 
     @media (max-width: 580px) {
-      .preview-shell {
+      #previewPages {
+        gap: 0;
+      }
+
+      .preview-page {
+        width: 540px;
         transform: scale(.82);
         transform-origin: top center;
-        margin-bottom: -120px;
+        margin-bottom: -88px;
       }
+
       .row { grid-template-columns: 1fr; }
     }
   </style>
@@ -482,7 +516,7 @@
       <div class="field">
         <label>字體大小 <span id="fontSizeValue"></span></label>
         <input id="fontSizeRange" type="range" min="26" max="58" step="1" />
-        <div class="notice">以這個字級為上限；內容放不下時才會自動縮小。</div>
+        <div class="notice">固定使用這個字級；內容放不下時會自動新增下一張圖片，不再縮小字體。</div>
       </div>
 
       <div class="field">
@@ -519,29 +553,10 @@
   <main class="preview-area">
     <div class="preview-toolbar">
       <span>即時預覽｜1080 × 1080</span>
-      <span id="fontStatus">Auto fit</span>
+      <span id="fontStatus">46px｜1 張</span>
     </div>
 
-    <div class="preview-shell">
-      <div id="poster">
-        <div id="posterBg" class="poster-bg"></div>
-        <div id="posterOverlay" class="poster-overlay"></div>
-
-        <div class="poster-inner">
-          <div id="posterTitle" class="poster-title"></div>
-
-          <div class="note-safe-area">
-            <div id="noteContent"></div>
-          </div>
-
-          <div class="poster-footer">
-            <div id="logoPlaceholder" class="ig-logo placeholder">IG</div>
-            <img id="posterLogo" class="ig-logo" alt="IG logo">
-            <span id="posterHandle" class="footer-handle"></span>
-          </div>
-        </div>
-      </div>
-    </div>
+    <div id="previewPages"></div>
   </main>
 </div>
 
@@ -827,55 +842,198 @@ function removeUsage(gi, type, ui) {
   sync();
 }
 
-function renderPreview() {
-  const poster = document.getElementById("poster");
-  poster.style.setProperty("--note-text", state.textColor);
-  poster.style.setProperty("--example", state.exampleColor);
-  posterOverlay.style.background = `rgba(255,255,255,${state.overlay / 100})`;
-
-  posterTitle.textContent = "";
-  posterHandle.textContent = state.handle || "";
-
-  noteContent.innerHTML = state.grammars.map(g => {
-    const usages = [
-      ...g.fixed.map(u => ({...u, type: "fixed"})),
-      ...g.supplements.map(u => ({...u, type: "supplement"}))
-    ];
-
-    return `
-      <div class="note-block">
-        ${renderWrappedPair(g.grammar, g.meaning, "grammar-title")}
-        ${usages.map(u => `
-          <div class="usage ${u.type}">
-            ${renderWrappedPair(u.pattern, "", "usage-pattern")}
-            ${u.example ? renderExample(u.example) : ""}
-          </div>
-        `).join("")}
-      </div>
-    `;
-  }).join("");
-
-  requestAnimationFrame(fitPreview);
+function getGrammarUsages(g) {
+  return [
+    ...g.fixed.map(u => ({ ...u, type: "fixed" })),
+    ...g.supplements.map(u => ({ ...u, type: "supplement" }))
+  ];
 }
 
-function fitPreview() {
-  const content = document.getElementById("noteContent");
-  const area = document.querySelector(".note-safe-area");
+function buildGrammarHTML(g, usages = getGrammarUsages(g)) {
+  return `
+    <div class="note-block">
+      ${renderWrappedPair(g.grammar, g.meaning, "grammar-title")}
+      ${usages.map(u => `
+        <div class="usage ${u.type}">
+          ${renderWrappedPair(u.pattern, "", "usage-pattern")}
+          ${u.example ? renderExample(u.example) : ""}
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
 
-  let size = Number(state.fontSize || 46);
-  const min = 22;
-  content.style.fontSize = size + "px";
+function createGrammarElement(g, usages = getGrammarUsages(g)) {
+  const holder = document.createElement("div");
+  holder.innerHTML = buildGrammarHTML(g, usages).trim();
+  return holder.firstElementChild;
+}
 
-  while (size > min && content.scrollHeight > area.clientHeight) {
-    size -= 1;
-    content.style.fontSize = size + "px";
+function createPosterPage(pageNumber) {
+  const page = document.createElement("div");
+  page.className = "preview-page";
+
+  page.innerHTML = `
+    <div class="preview-page-label">第 ${pageNumber} 張</div>
+    <div class="preview-shell">
+      <div class="poster">
+        <div class="poster-bg"></div>
+        <div class="poster-overlay"></div>
+
+        <div class="poster-inner">
+          <div class="note-safe-area">
+            <div class="note-content"></div>
+          </div>
+
+          <div class="poster-footer">
+            <div class="ig-logo placeholder">IG</div>
+            <img class="ig-logo poster-logo" alt="IG logo">
+            <span class="footer-handle"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const poster = page.querySelector(".poster");
+  poster.style.setProperty("--note-text", state.textColor);
+  poster.style.setProperty("--example", state.exampleColor);
+
+  page.querySelector(".poster-overlay").style.background =
+    `rgba(255,255,255,${state.overlay / 100})`;
+
+  const bg = page.querySelector(".poster-bg");
+  bg.style.backgroundImage = bgObjectUrl ? `url("${bgObjectUrl}")` : "none";
+
+  const logo = page.querySelector(".poster-logo");
+  const placeholder = page.querySelector(".placeholder");
+
+  if (logoObjectUrl) {
+    logo.src = logoObjectUrl;
+    logo.style.display = "block";
+    placeholder.style.display = "none";
+  } else {
+    logo.removeAttribute("src");
+    logo.style.display = "none";
+    placeholder.style.display = "grid";
   }
 
-  const overflow = content.scrollHeight > area.clientHeight;
-  fontStatus.textContent = overflow
-    ? `Auto fit：${size}px（內容仍過多）`
-    : `Auto fit：${size}px`;
-  fontStatus.style.color = overflow ? "#a84c4c" : "";
+  page.querySelector(".footer-handle").textContent = state.handle || "";
+
+  const content = page.querySelector(".note-content");
+  content.style.fontSize = `${Number(state.fontSize || 46)}px`;
+
+  return page;
+}
+
+function pageFits(page) {
+  const area = page.querySelector(".note-safe-area");
+  const content = page.querySelector(".note-content");
+  return content.scrollHeight <= area.clientHeight + 1;
+}
+
+function renderPreview() {
+  const root = document.getElementById("previewPages");
+  root.innerHTML = "";
+
+  let pageNumber = 0;
+  let currentPage = null;
+  let currentContent = null;
+
+  function newPage() {
+    pageNumber += 1;
+    currentPage = createPosterPage(pageNumber);
+    root.appendChild(currentPage);
+    currentContent = currentPage.querySelector(".note-content");
+    return currentPage;
+  }
+
+  newPage();
+
+  for (const g of state.grammars) {
+    const usages = getGrammarUsages(g);
+
+    // First try to keep the entire grammar block together.
+    let block = createGrammarElement(g, usages);
+    currentContent.appendChild(block);
+
+    if (pageFits(currentPage)) {
+      continue;
+    }
+
+    block.remove();
+
+    // If this page already contains something, move the whole grammar to a fresh page.
+    if (currentContent.children.length > 0) {
+      newPage();
+      block = createGrammarElement(g, usages);
+      currentContent.appendChild(block);
+
+      if (pageFits(currentPage)) {
+        continue;
+      }
+
+      block.remove();
+    }
+
+    // Edge case: one grammar is taller than a whole page.
+    // Split it by usage while repeating the grammar heading on each page.
+    if (!usages.length) {
+      currentContent.appendChild(createGrammarElement(g, []));
+      continue;
+    }
+
+    let chunk = [];
+
+    for (const usage of usages) {
+      const trialChunk = [...chunk, usage];
+      currentContent.innerHTML = "";
+      currentContent.appendChild(createGrammarElement(g, trialChunk));
+
+      if (pageFits(currentPage)) {
+        chunk = trialChunk;
+        continue;
+      }
+
+      // Restore the last fitting chunk to finish the current page.
+      if (chunk.length > 0) {
+        currentContent.innerHTML = "";
+        currentContent.appendChild(createGrammarElement(g, chunk));
+        newPage();
+
+        chunk = [usage];
+        currentContent.appendChild(createGrammarElement(g, chunk));
+
+        // If even a single usage cannot fit, keep it visible rather than shrinking globally.
+        if (!pageFits(currentPage)) {
+          currentPage.querySelector(".note-content").classList.add("single-block-overflow");
+        }
+      } else {
+        // Heading + one usage is itself taller than one page.
+        currentContent.innerHTML = "";
+        currentContent.appendChild(createGrammarElement(g, [usage]));
+        currentPage.querySelector(".note-content").classList.add("single-block-overflow");
+        newPage();
+        chunk = [];
+      }
+    }
+
+    // If the oversized split ended by creating an unused empty page, remove it.
+    if (currentContent.children.length === 0 && pageNumber > 1) {
+      currentPage.remove();
+      pageNumber -= 1;
+      currentPage = root.lastElementChild;
+      currentContent = currentPage.querySelector(".note-content");
+    }
+  }
+
+  // Keep at least one page even when all content is empty.
+  if (!root.children.length) {
+    newPage();
+  }
+
+  fontStatus.textContent = `${Number(state.fontSize || 46)}px｜${pageNumber} 張`;
+  fontStatus.style.color = "";
 }
 
 function sync(renderEditor = false) {
@@ -939,17 +1097,7 @@ async function loadStoredImages() {
   bgObjectUrl = bg ? URL.createObjectURL(bg) : null;
   logoObjectUrl = logo ? URL.createObjectURL(logo) : null;
 
-  posterBg.style.backgroundImage = bgObjectUrl ? `url("${bgObjectUrl}")` : "none";
-
-  if (logoObjectUrl) {
-    posterLogo.src = logoObjectUrl;
-    posterLogo.style.display = "block";
-    logoPlaceholder.style.display = "none";
-  } else {
-    posterLogo.removeAttribute("src");
-    posterLogo.style.display = "none";
-    logoPlaceholder.style.display = "grid";
-  }
+  renderPreview();
 }
 
 async function clearStoredImage(type) {
@@ -966,37 +1114,72 @@ async function exportPNG() {
 
   setStatus("正在產生 PNG…");
   await document.fonts.ready;
-  fitPreview();
+  renderPreview();
 
-  const target = document.getElementById("poster");
-  const oldTransform = target.style.transform;
+  const posters = [...document.querySelectorAll(".poster")];
 
-  // CSS transform is only for the 50% preview; temporarily remove for export.
-  target.style.transform = "none";
+  if (!posters.length) {
+    alert("目前沒有可匯出的圖片。");
+    return;
+  }
+
+  const exportHost = document.createElement("div");
+  Object.assign(exportHost.style, {
+    position: "fixed",
+    left: "-20000px",
+    top: "0",
+    width: "1080px",
+    height: "1080px",
+    overflow: "hidden",
+    pointerEvents: "none"
+  });
+  document.body.appendChild(exportHost);
 
   try {
-    const canvas = await html2canvas(target, {
-      width: 1080,
-      height: 1080,
-      scale: 1,
-      useCORS: true,
-      backgroundColor: null,
-      logging: false
-    });
+    for (let i = 0; i < posters.length; i++) {
+      exportHost.innerHTML = "";
 
-    const link = document.createElement("a");
-    const safeTitle = (state.title || "korean-note")
-      .trim()
-      .replace(/[\\/:*?"<>|]+/g, "-");
-    link.download = `${safeTitle || "korean-note"}.png`;
-    link.href = canvas.toDataURL("image/png", 1);
-    link.click();
-    setStatus("PNG 已產生");
+      const clone = posters[i].cloneNode(true);
+      Object.assign(clone.style, {
+        transform: "none",
+        position: "relative",
+        inset: "auto",
+        width: "1080px",
+        height: "1080px"
+      });
+
+      exportHost.appendChild(clone);
+
+      const canvas = await html2canvas(clone, {
+        width: 1080,
+        height: 1080,
+        scale: 1,
+        useCORS: true,
+        backgroundColor: null,
+        logging: false
+      });
+
+      const link = document.createElement("a");
+      link.download = posters.length === 1
+        ? "korean-note.png"
+        : `korean-note-${i + 1}.png`;
+      link.href = canvas.toDataURL("image/png", 1);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      // Give browsers a brief gap between multiple downloads.
+      if (posters.length > 1) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+    }
+
+    setStatus(`已產生 ${posters.length} 張 PNG`);
   } catch (err) {
     console.error(err);
     alert("匯出失敗。若背景圖片很大，可先縮小圖片尺寸後重新上傳。");
   } finally {
-    target.style.transform = oldTransform;
+    exportHost.remove();
   }
 }
 
@@ -1006,9 +1189,9 @@ async function init() {
   renderPreview();
   await loadStoredImages();
 
-  // Re-fit once webfonts have actually loaded.
+  // Re-paginate once webfonts have loaded because font metrics affect wrapping.
   if (document.fonts?.ready) {
-    document.fonts.ready.then(fitPreview);
+    document.fonts.ready.then(renderPreview);
   }
 }
 
