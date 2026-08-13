@@ -249,6 +249,7 @@
       font-family: "Huninn", sans-serif;
       --note-text: #403938;
       --example: #b95f78;
+      --supplement: #77706e;
       --card-bg: rgba(255,255,255,.78);
     }
 
@@ -363,11 +364,6 @@
       word-break: break-word;
     }
 
-    .usage.supplement .usage-pattern::before {
-      content: "＋ ";
-      opacity: .62;
-    }
-
     .example {
       display: flex;
       flex-wrap: wrap;
@@ -375,7 +371,7 @@
       column-gap: .3em;
       row-gap: .05em;
       color: var(--example);
-	  font-size: 0.9em;
+      font-size: 0.9em;
       line-height: 1.26;
       padding-left: .1em;
     }
@@ -384,6 +380,25 @@
     .example-sub {
       display: inline;
       word-break: break-word;
+    }
+
+    .supplement-item {
+      position: relative;
+      margin-top: .28em;
+      margin-left: 1.5em;
+      padding-left: .85em;
+      color: var(--supplement);
+      font-size: .9em;
+      line-height: 1.3;
+      font-weight: 400;
+      word-break: break-word;
+    }
+
+    .supplement-item::before {
+      content: "•";
+      position: absolute;
+      left: 0;
+      top: 0;
     }
 
     .example-label {
@@ -396,7 +411,7 @@
     .example .ko-run {
       font-weight: 400;
       -webkit-text-stroke: 0;
-	  font-size: 1.3em;
+      font-size: 1.3em;
     }
 
     .example strong {
@@ -580,7 +595,7 @@ const defaultState = {
           example: ""
         }
       ],
-      supplements: []
+      notes: []
     }
   ]
 };
@@ -593,6 +608,26 @@ function clone(obj) {
   return JSON.parse(JSON.stringify(obj));
 }
 
+function migrateGrammar(g = {}) {
+  const fixed = Array.isArray(g.fixed) ? g.fixed : [];
+  let notes = Array.isArray(g.notes) ? g.notes : [];
+
+  // Backward compatibility: convert the old "supplement usage" structure
+  // into plain bullet notes so previously saved browser data is not lost.
+  if (!notes.length && Array.isArray(g.supplements) && g.supplements.length) {
+    notes = g.supplements
+      .map(item => [item?.pattern, item?.example].filter(Boolean).join(" ").trim())
+      .filter(Boolean);
+  }
+
+  return {
+    grammar: g.grammar || "",
+    meaning: g.meaning || "",
+    fixed,
+    notes
+  };
+}
+
 function loadState() {
   try {
     const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY));
@@ -600,7 +635,7 @@ function loadState() {
     return {
       ...clone(defaultState),
       ...parsed,
-      grammars: parsed.grammars
+      grammars: parsed.grammars.map(migrateGrammar)
     };
   } catch {
     return clone(defaultState);
@@ -744,12 +779,12 @@ function renderEditors() {
       </div>
 
       <div>
-        ${g.supplements.map((u, ui) => usageEditorHTML(gi, "supplements", ui, u)).join("")}
+        ${(g.notes || []).map((note, ni) => noteEditorHTML(gi, ni, note)).join("")}
       </div>
 
       <div class="inline-actions">
-        <button class="small" onclick="addUsage(${gi}, 'fixed')">＋ 固定用法</button>
-        <button class="small" onclick="addUsage(${gi}, 'supplements')">＋ 補充用法</button>
+        <button class="small" onclick="addUsage(${gi})">＋ 固定用法</button>
+        <button class="small" onclick="addNote(${gi})">＋ 補充</button>
         ${state.grammars.length > 1
           ? `<button class="small danger" onclick="removeGrammar(${gi})">刪除整段</button>`
           : ""}
@@ -759,27 +794,45 @@ function renderEditors() {
 }
 
 function usageEditorHTML(gi, type, ui, u) {
-  const label = type === "fixed" ? "固定用法" : "補充用法";
   return `
     <div class="usage-box">
       <div class="usage-head">
-        <span><span class="type-pill">${label}</span>${ui + 1}</span>
-        <button class="small danger" onclick="removeUsage(${gi}, '${type}', ${ui})">刪除</button>
+        <span><span class="type-pill">固定用法</span>${ui + 1}</span>
+        <button class="small danger" onclick="removeUsage(${gi}, ${ui})">刪除</button>
       </div>
 
       <div class="field">
         <label>用法格式（可按 Enter 手動換行）</label>
         <textarea class="compact-textarea"
                placeholder=""
-               oninput="setUsageField(${gi}, '${type}', ${ui}, 'pattern', this.value)">${esc(u.pattern)}</textarea>
+               oninput="setUsageField(${gi}, ${ui}, 'pattern', this.value)">${esc(u.pattern)}</textarea>
       </div>
 
       <div class="field">
-        <label>例句（可按 Enter 手動換行；用 **文字** 可標示重點）</label>
+        <label>例句（可按 Enter 手動換行；用 **文字** 可標示底線）</label>
         <textarea
           placeholder=""
-          oninput="setUsageField(${gi}, '${type}', ${ui}, 'example', this.value)"
+          oninput="setUsageField(${gi}, ${ui}, 'example', this.value)"
         >${esc(u.example)}</textarea>
+      </div>
+    </div>
+  `;
+}
+
+function noteEditorHTML(gi, ni, note) {
+  return `
+    <div class="usage-box">
+      <div class="usage-head">
+        <span><span class="type-pill">補充</span>${ni + 1}</span>
+        <button class="small danger" onclick="removeNote(${gi}, ${ni})">刪除</button>
+      </div>
+
+      <div class="field">
+        <label>補充內容（圖片中會自動加 •）</label>
+        <textarea class="compact-textarea"
+          placeholder=""
+          oninput="setNoteField(${gi}, ${ni}, this.value)"
+        >${esc(note)}</textarea>
       </div>
     </div>
   `;
@@ -790,8 +843,13 @@ function setGrammarField(gi, key, value) {
   sync(false);
 }
 
-function setUsageField(gi, type, ui, key, value) {
-  state.grammars[gi][type][ui][key] = value;
+function setUsageField(gi, ui, key, value) {
+  state.grammars[gi].fixed[ui][key] = value;
+  sync(false);
+}
+
+function setNoteField(gi, ni, value) {
+  state.grammars[gi].notes[ni] = value;
   sync(false);
 }
 
@@ -800,7 +858,7 @@ function addGrammar() {
     grammar: "",
     meaning: "",
     fixed: [{ pattern: "", example: "" }],
-    supplements: []
+    notes: []
   });
   renderEditors();
   sync();
@@ -813,52 +871,88 @@ function addGrammar() {
 function removeGrammar(gi) {
   state.grammars.splice(gi, 1);
   if (!state.grammars.length) state.grammars.push({
-    grammar: "", meaning: "", fixed: [{pattern:"", example:""}], supplements: []
+    grammar: "", meaning: "", fixed: [{pattern:"", example:""}], notes: []
   });
   renderEditors();
   sync();
 }
 
-function addUsage(gi, type) {
-  state.grammars[gi][type].push({ pattern: "", example: "" });
+function addUsage(gi) {
+  state.grammars[gi].fixed.push({ pattern: "", example: "" });
   renderEditors();
   sync();
 }
 
-function removeUsage(gi, type, ui) {
-  state.grammars[gi][type].splice(ui, 1);
-  if (type === "fixed" && !state.grammars[gi].fixed.length) {
+function removeUsage(gi, ui) {
+  state.grammars[gi].fixed.splice(ui, 1);
+  if (!state.grammars[gi].fixed.length) {
     state.grammars[gi].fixed.push({ pattern: "", example: "" });
   }
   renderEditors();
   sync();
 }
 
-function getGrammarUsages(g) {
+function addNote(gi) {
+  state.grammars[gi].notes.push("");
+  renderEditors();
+  sync();
+}
+
+function removeNote(gi, ni) {
+  state.grammars[gi].notes.splice(ni, 1);
+  renderEditors();
+  sync();
+}
+
+function getGrammarItems(g) {
   return [
-    ...g.fixed.map(u => ({ ...u, type: "fixed" })),
-    ...g.supplements.map(u => ({ ...u, type: "supplement" }))
+    ...(g.fixed || []).map(u => ({ kind: "usage", value: u })),
+    ...(g.notes || []).map(note => ({ kind: "note", value: note }))
   ];
 }
 
-function buildGrammarHTML(g, usages = getGrammarUsages(g)) {
+function renderGrammarItem(item) {
+  if (item.kind === "note") {
+    const text = String(item.value || "").trim();
+    return text ? `<div class="supplement-item">${markdownInline(text)}</div>` : "";
+  }
+
+  const u = item.value;
   return `
-    <div class="note-block">
-      ${renderWrappedPair(g.grammar, g.meaning, "grammar-title")}
-      ${usages.map(u => `
-        <div class="usage ${u.type}">
-          ${renderWrappedPair(u.pattern, "", "usage-pattern")}
-          ${u.example ? renderExample(u.example) : ""}
-        </div>
-      `).join("")}
+    <div class="usage fixed">
+      ${renderWrappedPair(u.pattern, "", "usage-pattern")}
+      ${u.example ? renderExample(u.example) : ""}
     </div>
   `;
 }
 
-function createGrammarElement(g, usages = getGrammarUsages(g)) {
+function buildGrammarHTML(g, items = getGrammarItems(g)) {
+  return `
+    <div class="note-block">
+      ${renderWrappedPair(g.grammar, g.meaning, "grammar-title")}
+      ${items.map(renderGrammarItem).join("")}
+    </div>
+  `;
+}
+
+function createGrammarElement(g, items = getGrammarItems(g)) {
   const holder = document.createElement("div");
-  holder.innerHTML = buildGrammarHTML(g, usages).trim();
+  holder.innerHTML = buildGrammarHTML(g, items).trim();
   return holder.firstElementChild;
+}
+
+function lightenHex(hex, amount = 0.42) {
+  const raw = String(hex || "#403938").replace("#", "");
+  if (!/^[0-9a-fA-F]{6}$/.test(raw)) return "#77706e";
+
+  const r = parseInt(raw.slice(0, 2), 16);
+  const g = parseInt(raw.slice(2, 4), 16);
+  const b = parseInt(raw.slice(4, 6), 16);
+  const mix = value => Math.round(value + (255 - value) * amount);
+
+  return `#${[mix(r), mix(g), mix(b)]
+    .map(v => v.toString(16).padStart(2, "0"))
+    .join("")}`;
 }
 
 function createPosterPage(pageNumber) {
@@ -890,6 +984,7 @@ function createPosterPage(pageNumber) {
   const poster = page.querySelector(".poster");
   poster.style.setProperty("--note-text", state.textColor);
   poster.style.setProperty("--example", state.exampleColor);
+  poster.style.setProperty("--supplement", lightenHex(state.textColor, 0.42));
 
   page.querySelector(".poster-overlay").style.background =
     `rgba(255,255,255,${state.overlay / 100})`;
@@ -943,10 +1038,10 @@ function renderPreview() {
   newPage();
 
   for (const g of state.grammars) {
-    const usages = getGrammarUsages(g);
+    const items = getGrammarItems(g);
 
     // First try to keep the entire grammar block together.
-    let block = createGrammarElement(g, usages);
+    let block = createGrammarElement(g, items);
     currentContent.appendChild(block);
 
     if (pageFits(currentPage)) {
@@ -955,10 +1050,10 @@ function renderPreview() {
 
     block.remove();
 
-    // If this page already contains something, move the whole grammar to a fresh page.
+    // If the current page already contains other content, move this grammar whole to a new page.
     if (currentContent.children.length > 0) {
       newPage();
-      block = createGrammarElement(g, usages);
+      block = createGrammarElement(g, items);
       currentContent.appendChild(block);
 
       if (pageFits(currentPage)) {
@@ -968,17 +1063,17 @@ function renderPreview() {
       block.remove();
     }
 
-    // Edge case: one grammar is taller than a whole page.
-    // Split it by usage while repeating the grammar heading on each page.
-    if (!usages.length) {
+    // Edge case: one grammar is taller than a page.
+    // Split only at item boundaries (fixed usage or bullet supplement), repeating the grammar heading.
+    if (!items.length) {
       currentContent.appendChild(createGrammarElement(g, []));
       continue;
     }
 
     let chunk = [];
 
-    for (const usage of usages) {
-      const trialChunk = [...chunk, usage];
+    for (const item of items) {
+      const trialChunk = [...chunk, item];
       currentContent.innerHTML = "";
       currentContent.appendChild(createGrammarElement(g, trialChunk));
 
@@ -987,30 +1082,26 @@ function renderPreview() {
         continue;
       }
 
-      // Restore the last fitting chunk to finish the current page.
       if (chunk.length > 0) {
         currentContent.innerHTML = "";
         currentContent.appendChild(createGrammarElement(g, chunk));
         newPage();
 
-        chunk = [usage];
+        chunk = [item];
         currentContent.appendChild(createGrammarElement(g, chunk));
 
-        // If even a single usage cannot fit, keep it visible rather than shrinking globally.
         if (!pageFits(currentPage)) {
           currentPage.querySelector(".note-content").classList.add("single-block-overflow");
         }
       } else {
-        // Heading + one usage is itself taller than one page.
         currentContent.innerHTML = "";
-        currentContent.appendChild(createGrammarElement(g, [usage]));
+        currentContent.appendChild(createGrammarElement(g, [item]));
         currentPage.querySelector(".note-content").classList.add("single-block-overflow");
         newPage();
         chunk = [];
       }
     }
 
-    // If the oversized split ended by creating an unused empty page, remove it.
     if (currentContent.children.length === 0 && pageNumber > 1) {
       currentPage.remove();
       pageNumber -= 1;
@@ -1019,7 +1110,6 @@ function renderPreview() {
     }
   }
 
-  // Keep at least one page even when all content is empty.
   if (!root.children.length) {
     newPage();
   }
